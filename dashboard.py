@@ -1,56 +1,66 @@
 import streamlit as st
 import pandas as pd
 import plotly.express as px
-import numpy as np
 import subprocess
 import sys
+import os
 from pathlib import Path
 import re
 from datetime import datetime
-from passlib.context import CryptContext
-from datetime import timedelta
-from functools import wraps
+import hmac
+from streamlit.errors import StreamlitSecretNotFoundError
 
-# Password hashing setup
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+st.set_page_config(
+    page_title="Financial Analysis Dashboard",
+    page_icon="💰",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
 
-# Dummy user data (replace with actual database)
-users_db = {
-    "user1": pwd_context.hash("password123")
-}
 
-def authenticate(username: str, password: str) -> bool:
-    if username in users_db and pwd_context.verify(password, users_db[username]):
-        return True
-    return False
+def require_login() -> None:
+    try:
+        auth = st.secrets["auth"]
+    except (KeyError, StreamlitSecretNotFoundError):
+        st.error(
+            "Authentication is not configured. Add an [auth] section to "
+            ".streamlit/secrets.toml; see the example file."
+        )
+        st.stop()
 
-def login_required(func):
-    @wraps(func)
-    def wrapper(*args, **kwargs):
-        session_state = st.session_state
-        if "authenticated" not in session_state or not session_state.authenticated:
-            username = st.text_input("Username")
-            password = st.text_input("Password", type="password")
-            if st.button("Login"):
-                if authenticate(username, password):
-                    session_state.authenticated = True
-                    session_state.username = username
-                    st.success(f"Logged in as {username}")
-                else:
-                    st.error("Invalid credentials")
-        elif "logout" in st.session_state and st.session_state.logout:
-            session_state.authenticated = False
-            del session_state.username
-            st.success("Logged out")
-            st.session_state.logout = False
-        if session_state.authenticated:
-            return func(*args, **kwargs)
-    return wrapper
+    username_secret = str(auth.get("username", ""))
+    password_secret = str(auth.get("password", ""))
+    if not username_secret or not password_secret:
+        st.error("Set non-empty auth.username and auth.password secrets.")
+        st.stop()
 
-# Apply login_required decorator to the app
-@st.cache_data(ttl=3600)
-@login_required
+    if st.session_state.get("authenticated"):
+        if st.sidebar.button("Log out"):
+            st.session_state.pop("authenticated", None)
+            st.rerun()
+        return
 
+    st.title("Bank Analysis Dashboard")
+    with st.form("login"):
+        username = st.text_input("Username")
+        password = st.text_input("Password", type="password")
+        submitted = st.form_submit_button("Log in")
+
+    if submitted:
+        valid_username = hmac.compare_digest(
+            username.encode("utf-8"), username_secret.encode("utf-8")
+        )
+        valid_password = hmac.compare_digest(
+            password.encode("utf-8"), password_secret.encode("utf-8")
+        )
+        if valid_username and valid_password:
+            st.session_state.authenticated = True
+            st.rerun()
+        st.error("Invalid username or password.")
+    st.stop()
+
+
+require_login()
 
 # ========================== SIDEBAR FILTERS ==========================
 st.sidebar.title("🔎 Data Control & Filters")
@@ -61,64 +71,72 @@ if st.sidebar.button("🔄 Run ETL Pipeline & Refresh"):
         try:
             # Runs the pipeline script using the current Python environment
             result = subprocess.run(
-                [sys.executable, "etl_pipeline.py"], 
-                capture_output=True, 
-                text=True, 
-                check=True
+                [sys.executable, str(Path(__file__).with_name("etl_pipeline.py"))],
+                capture_output=True,
+                text=True,
+                check=True,
+                cwd=Path(__file__).parent,
             )
-            st.sidebar.success("Pipeline executed successfully!")
+            st.sidebar.success(result.stdout.strip() or "Pipeline completed.")
             
             # Vital: Clear the old cached data out of memory and rerun the UI
             st.cache_data.clear()
             st.rerun()
             
         except subprocess.CalledProcessError as e:
-            st.sidebar.error(f"Pipeline failed: {e.stderr}")
+            st.sidebar.error(
+                f"Pipeline failed: {(e.stderr or e.stdout or str(e)).strip()}"
+            )
             st.stop()
 
 if st.sidebar.button("🧹 Reset All View Filters"):
-    st.session_state.clear()
+    for key in (
+        "year_filter",
+        "category_filter",
+        "month_filter",
+        "vendor_filter",
+        "vendor_table",
+    ):
+        st.session_state.pop(key, None)
     st.rerun()
-
-# ========================== PAGE CONFIG ==========================
-st.set_page_config(
-    page_title="Financial Analysis Dashboard",
-    page_icon="💰",
-    layout="wide",
-    initial_sidebar_state="expanded"
-)
 
 # ========================== DATA LOADING ==========================
 @st.cache_data(ttl=3600)
 def load_data():
-    
-    output_path = Path.home() / "/Applications/Desktop/Projects/bank_audit/all_trans.csv"
+    output_path = Path(
+        os.environ.get("BANK_DATA_DIR", Path.home() / "bank-analysis-data")
+    ).expanduser() / "all_trans.csv"
 
     if not output_path.exists():
         st.error(f"Data file not found: {output_path}")
-        return None
+        st.stop()
 
     try:
         df = pd.read_csv(output_path)
 
-        required_cols = ["transaction_date", "$ Amount", "Category", "Vendor", "Allocation"]
+        required_cols = [
+            "transaction_date",
+            "$ Amount",
+            "Category",
+            "Vendor",
+            "Allocation",
+            "Credit Debit Indicator",
+        ]
         missing = [c for c in required_cols if c not in df.columns]
         if missing:
             st.error(f"Missing required columns: {missing}")
-            return None
+            st.stop()
 
         df["transaction_date"] = pd.to_datetime(df["transaction_date"], errors="coerce")
+        df["$ Amount"] = pd.to_numeric(df["$ Amount"], errors="coerce")
         df = df.dropna(subset=["transaction_date", "$ Amount"]).copy()
         df["Year"] = df["transaction_date"].dt.year
         df["Month"] = df["transaction_date"].dt.strftime("%b")
-        
-        print(df.head())
-
         return df
 
-    except Exception as e:
+    except (OSError, ValueError, UnicodeDecodeError) as e:
         st.error(f"Failed to load data: {e}")
-        return None          
+        st.stop()
 
 df = load_data()
 
@@ -126,7 +144,14 @@ df = load_data()
 st.sidebar.title("🔎 Filters")
 
 if st.sidebar.button("🔄 Reset All Filters"):
-    st.session_state.clear()
+    for key in (
+        "year_filter",
+        "category_filter",
+        "month_filter",
+        "vendor_filter",
+        "vendor_table",
+    ):
+        st.session_state.pop(key, None)
     st.rerun()
 
 # ---------- Sidebar ----------
@@ -141,16 +166,20 @@ default_year = [current_year] if current_year in years else []
 col1, = st.sidebar.columns(1)
 with col1:
     year_filter = st.multiselect("Year", years, default=default_year,
-                                 help="Leave empty to show all years")
+                                 help="Leave empty to show all years",
+                                 key="year_filter")
     
 category_filter = st.sidebar.multiselect("Category", categories, default=[],
-                                      help="Leave empty to show all categories")
+                                      help="Leave empty to show all categories",
+                                      key="category_filter")
 
 month_filter = st.sidebar.multiselect("Month", month, default=[],
-                                      help="Leave empty to show all months")
+                                      help="Leave empty to show all months",
+                                      key="month_filter")
 
 vendor_filter = st.sidebar.multiselect("Vendor", vendors, default=[],
-                                       help="Leave empty to show all vendors")
+                                       help="Leave empty to show all vendors",
+                                       key="vendor_filter")
 
 # ---------- One filter pass ----------
 mask = pd.Series(True, index=df.index)       
