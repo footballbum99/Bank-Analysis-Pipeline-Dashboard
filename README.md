@@ -37,10 +37,10 @@ Prerequisites:
 
 Installation
 
-git clone https://github.com
+git clone https://github.com/footballbum99/Bank-Analysis-Pipeline-Dashboard-
 cd financial-dashboard
 
-requirements.txt
+pip install -r requirements.txt
 
 Step 1: Run the ETL PipelinePlace your new raw statement CSVs inside your designated target download directory, then run the pipeline to update your master records:
 python etl_pipeline.py
