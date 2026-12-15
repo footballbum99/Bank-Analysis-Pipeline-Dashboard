@@ -1,69 +1,80 @@
-# Bank-Analysis-Pipeline-Dashboard
-An end-to-end financial intelligence system that automates the collection, cleaning, and normalization of raw bank statements before serving them to an interactive Streamlit analytics dashboard.
+# Bank Analysis Pipeline Dashboard
 
-[Raw bank CSVs] ──> [etl_pipeline.py] ──> [cleaned_transactions.csv] ──> [dashboard.py]
+An end-to-end personal finance dashboard that cleans bank transaction CSVs,
+maps merchants to categories, and presents spending and income summaries.
 
-System Architecture
+## Requirements
 
-1. The ETL Pipeline (etl_pipeline.py)
-- Ingestion: Reads all `transactions*.csv` files and concatenates them; skips files already processed
-- Regex Merchant Normalization: Regex cleanup strips reference codes, (0x...), transaction hashes, and branch numbers to leave readable merchant names
-- Smart Duplication Control: Drops identical records matching on specific timestamp, amount, and text signatures
-- Relational Mapping: Cross-references a Vendor_Dictionary.csv registry to enforce Category boundaries and group budgets by macro-allocations (Income, Cost of Living, Lifestyle)
+- Python 3.10 or later
+- Bank statement CSV exports with the headers described below
 
-2. The Interactive Dashboard (dashboard.py)
-- State Management: Instant filter resets powered by st.session_state
-- High-Performance Caching: Stores pre-calculated summaries in memory via @st.cache_data for faster load times
-- Tabbed Views: Separates detailed data tables (YoY performance, top spending metrics) from interactive charts
+## Installation
 
-## 🔄 Automated Data Refreshing
+```bash
+git clone https://github.com/footballbum99/Bank-Analysis-Pipeline-Dashboard-.git
+cd Bank-Analysis-Pipeline-Dashboard-
+python -m venv .venv
+source .venv/bin/activate  # Windows: .venv\Scripts\activate
+python -m pip install -r requirements.txt
+```
 
-You no longer need to execute the backend terminal scripts manually before opening your browser window. 
+## Configure private data and login
 
-1. Drop your new statement downloads (`transactions*.csv`) directly into your source data folder.
-2. Open your web dashboard workspace interface.
-3. Locate the **🔎 Data Control & Filters** header inside the left sidebar panel.
-4. Click **Run ETL Pipeline & Refresh**. 
+By default, the ETL reads `transactions*.csv` from `~/Downloads` and writes
+the cleaned `all_trans.csv` file to `~/bank-analysis-data`. You can override
+these locations with `BANK_INPUT_DIR` and `BANK_DATA_DIR` environment
+variables. Both scripts use the same `BANK_DATA_DIR`.
 
-The dashboard UI thread will freeze momentarily to scrub records, map category indexes, overwrite master database matrices, clear active memory cache blocks, and fluidly inject live visual metrics.
+Copy `Vendor_Dictionary.example.csv` to
+`~/bank-analysis-data/Vendor_Dictionary.csv` and add your vendor/category
+mappings. Unmatched merchants retain their cleaned description as the vendor
+and receive the `Other` allocation.
 
-Prerequisites:
-├── project/
-│   ├── dashboard.py               # Streamlit app code
-│   ├── etl_pipeline.py            # Data pipeline code
-│   ├── Vendor_Dictionary.csv      # Vendor-to-Category reference mapping
-│   └── all_trans.csv              # (Auto-generated) Master database file
-|   └── requirements.txt           #  Every library needed
+Configure a login before running the dashboard:
 
-Installation
+```bash
+mkdir -p .streamlit
+cp .streamlit/secrets.toml.example .streamlit/secrets.toml
+```
 
-git clone https://github.com/footballbum99/Bank-Analysis-Pipeline-Dashboard-
-cd financial-dashboard
+Edit `.streamlit/secrets.toml` and replace both example values with your own.
+The local secrets file is ignored by Git; do not commit credentials or bank
+statements. To use environment-specific secret management, populate the
+equivalent `auth` section through Streamlit's secrets configuration.
 
-pip install -r requirements.txt
+## Run
 
-Step 1: Run the ETL PipelinePlace your new raw statement CSVs inside your designated target download directory, then run the pipeline to update your master records:
+Put bank exports named `transactions*.csv` in the input directory, then run:
+
+```bash
 python etl_pipeline.py
-
-Step 2: Launch the Analytics InterfaceBoot up your Streamlit instance to review metrics across your updated dataset:
 streamlit run dashboard.py
+```
 
-The interface will automatically deploy within your system browser at http://localhost:8501.
+The dashboard also has a sidebar button to run the ETL and reload the data.
+It is intended for trusted, local use; use HTTPS and a properly secured host
+if you expose it to a network.
 
-License Distributed under the MIT License. See standard open-source registry fields for details.
+## Input CSV columns
 
-Futrue Enhancements:
-- After ETL, show "Unmapped merchants" table in the dashboard with a quick "Assign category" UI that appends to Vendor_Dictionary.csv
-- Remove need for Vendor_Dictionary.csv by allowing user to change/upate preasigned vendor/category
-    - allocation_map too, user asjusted 
-- Add tab to show clean data
-- Smart map_alias 
-- Export clean data or reports 
-- File upload widget
-- Simple forecasting
+The ETL requires these source headers in every statement CSV:
 
+| Bank export header | Cleaned column |
+| --- | --- |
+| `Posting Date` | `Posting Date` |
+| `Transaction Date` | `transaction_date` |
+| `Amount` | `$ Amount` |
+| `Credit Debit Indicator` | `Credit Debit Indicator` |
+| `type` | `Type` |
+| `Description` | `Description` |
 
+`Type Group` and `Category` are optional source columns. The
+`Vendor_Dictionary.csv` file must contain `Vendor` and `Category` columns.
 
+## Tests
 
+```bash
+python -m unittest discover -s tests -v
+```
 
-
+The repository includes an MIT license; see [LICENSE](LICENSE).
