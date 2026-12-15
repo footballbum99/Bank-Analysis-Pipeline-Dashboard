@@ -1,10 +1,3 @@
-matplotlib
-numpy
-pandas
-scikit-learn
-seaborn
-streamlit
-plotly
-datetime
-subprocess
-sys
+pandas>=2.0
+plotly>=5.0
+streamlit>=1.49,<2.0
