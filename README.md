@@ -1,4 +1,4 @@
-# Bank-Analysis-Pipeline-Dashboard-
+# Bank-Analysis-Pipeline-Dashboard
 An end-to-end financial intelligence system that automates the collection, cleaning, and normalization of raw bank statements before serving them to an interactive Streamlit analytics dashboard.
 
 [Raw bank CSVs] ──> [etl_pipeline.py] ──> [cleaned_transactions.csv] ──> [dashboard.py]
