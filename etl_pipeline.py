@@ -1,12 +1,6 @@
 
-
 import pandas as pd
-import numpy as np
 from pathlib import Path
-import matplotlib.pyplot as plt
-import seaborn as sns
-from sklearn.linear_model import LinearRegression
-import datetime
 import glob, os, re, shutil
 from difflib import get_close_matches
 # =========================================================
@@ -102,11 +96,16 @@ def validate_data(df, subset=None, drop_dupes=True, verbose=True):
     return out.reset_index(drop=True), report
 
 # ---------- config ----------
-data_folder  = os.path.expanduser("~/Downloads")
-project_dir  = Path("/Applications/Desktop/Projects/tracker")
+data_folder = Path(
+    os.environ.get("BANK_INPUT_DIR", Path.home() / "Downloads")
+).expanduser()
+project_dir = Path(
+    os.environ.get("BANK_DATA_DIR", Path.home() / "bank-analysis-data")
+).expanduser()
 master_path  = project_dir / "all_trans.csv"
 dict_path    = project_dir / "Vendor_Dictionary.csv"
 OVERLAP_DAYS = 5
+project_dir.mkdir(parents=True, exist_ok=True)
 
 final_cols = [
     "Posting Date", "transaction_date", "$ Amount",
@@ -165,7 +164,7 @@ allocation_map = {
     "Other Expenses":       "💼 Financial / Administrative",
 }
 allocation_map_norm = {k.strip().casefold(): v for k, v in allocation_map.items()}
-csv_files = glob.glob(os.path.join(data_folder, "transactions*.csv"))
+csv_files = glob.glob(str(data_folder / "transactions*.csv"))
 
 # ---------- 1) master + cutoff ----------
 cutoff = pd.Timestamp.min  
@@ -196,9 +195,20 @@ for f in csv_files:
     print("  ", Path(f).name)
 
 # ---------- 3) build new batch ----------
+required_headers = {
+    "Posting Date",
+    "Transaction Date",
+    "Amount",
+    "Credit Debit Indicator",
+    "type",
+    "Description",
+}
 frames = []
 for f in csv_files:
     df = pd.read_csv(f)
+    missing = sorted(required_headers - set(df.columns))
+    if missing:
+        raise ValueError(f"{Path(f).name} is missing required columns: {missing}")
     df = df[[c for c in rename_map if c in df.columns]].rename(columns=rename_map)
     frames.append(df)
 
